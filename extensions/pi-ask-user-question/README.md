@@ -1,4 +1,4 @@
-# ask-user-question（精简版）
+# pi-ask-user-question（精简版）
 
 Pi 扩展：注册 `ask_user_question` 工具，让模型在需求不明确时弹出结构化问卷，而不是自己猜。
 
@@ -10,7 +10,40 @@ Pi 扩展：注册 `ask_user_question` 工具，让模型在需求不明确时�
 - npm：`@juicesharp/rpiv-ask-user-question`
 - 上游 License：MIT（<https://github.com/juicesharp/rpiv-mono/blob/main/packages/rpiv-ask-user-question/LICENSE>）
 
-本目录约 1.6k 行；上游同包约 6.7k 行源码 + 13k 行测试。
+本目录约 1.5k 行（7 个 `.ts` 文件）；基线上游同包为 47 个源码文件 6743 行 + 43 个测试文件 13191 行。
+
+## 上游基线
+
+| 项 | 值 |
+| --- | --- |
+| 基线提交 | `85764e76` — `fix(ask-user-question): emit Herdr blocked event (#300)`（2026-11-11） |
+| 基线包版本 | `2.15.0` |
+| 导入日期 | 2026-11-23（本仓库 `1e6eb24`） |
+| 记录时的上游 HEAD | `7c669d08`（2026-11-26），包版本 `2.16.0` |
+| 基线之后上游包的变化 | 只有 v2.16.0 的答案回执稳健性修复（见下） |
+
+**这个基线是回推出来的，不是当初记录的 fork 点。** 依据：
+
+1. 上游包在 `85764e76`（2026-11-11）之后没有新提交，直到 2026-11-26 的 v2.16.0；本目录建立于 2026-11-23，所以当时 `main` 上的包内容就是 `85764e76`。
+2. 规模指纹与该提交吻合：47 个源码文件 / 6743 行（README 原来记的“约 6.7k”）、43 个测试文件 / 13191 行（“约 13k”）、9 个 locale JSON（“9 种语言”）。
+
+复查命令：
+
+```bash
+git clone --quiet https://github.com/juicesharp/rpiv-mono /tmp/rpiv-mono
+cd /tmp/rpiv-mono
+git log --format='%h %ad %s' --date=short -- packages/rpiv-ask-user-question | head -20
+mkdir -p /tmp/rpiv-ask-user-question
+git archive 85764e76 packages/rpiv-ask-user-question | tar -x -C /tmp/rpiv-ask-user-question --strip-components=2
+diff -ru /tmp/rpiv-ask-user-question extensions/pi-ask-user-question | head
+```
+
+### 上游 v2.16.0 相对基线的改动（已核对）
+
+| 改动 | 上游 | 本版本 |
+| --- | --- | --- |
+| #348 回执行超过终端宽度会让 pi 整个 TUI 退出 | 所有回执行都 `truncateToWidth` | `Ask` 行本来就用 `truncateToWidth`；结果行不渲染，天然安全 |
+| #353/#339 会话回放时 provider 把 `questions` 传成 JSON 字符串，`args.questions.map is not a function` 导致退出 | 回执里重新解码参数 | 只加 `Array.isArray` 守卫：显示不到 header，但不抛异常（`transcript.ts`） |
 
 ## 与上游的差异
 
@@ -22,7 +55,7 @@ Pi 扩展：注册 `ask_user_question` 工具，让模型在需求不明确时�
 - 多选问题的 `Next` / `Submit answers` 行，勾选 + 自定义文本可同时提交
 - 多问题 Tab 栏和 `Submit` 汇总页，允许部分提交
 - 行内多行输入（方向键、粘贴、`Shift+Enter`、`Ctrl+U`）
-- 聊天记录里的 `Ask` 调用和答案表格
+- 聊天记录里的 `[Ask] Header | Header` 调用行
 - 非交互运行时从模型工具列表移除工具
 - 参数中的 `\r` 归一化
 - `ctx.ui.custom` 的 `blocked` 状态（OSC 7501）
@@ -43,7 +76,11 @@ Pi 扩展：注册 `ask_user_question` 工具，让模型在需求不明确时�
 | 终端提醒 | BEL、Herdr blocked 事件 | 无 |
 | 懒加载/预热 | 首次调用导入 + 启动预热 + 坏缓存恢复 | 直接静态导入 |
 | 外部编辑器 | `Ctrl+G` 打开 Pi 配置的编辑器 | 无 |
-| 双编码参数修复 | `prepareArguments` 解码 JSON 字符串 | 无 |
+| 双编码参数修复 | `prepareArguments` 解码 JSON 字符串 | 部分：回执只做数组守卫，不解码；执行期依赖 Pi 自己解码 |
+| `codemode` 暴露 | `exposure: "model-only"`，codemode `"only"` 下模型仍能直接调用 | 无，普通注册 |
+| 工具描述覆盖 | `guidance.*` 可改 `description` / `promptSnippet` / `promptGuidelines` | 硬编码默认值 |
+| 答案回执 | 单题 `✓ 答案`、多题表格、展开看问题原文、全局笔记行 | 什么都不渲染 |
+| 发布形态 | 独立 npm 包（`pi` 清单、`exports: ./events`、`docs/`、`CHANGELOG.md`、`@juicesharp/rpiv-config` 依赖、可选 `rpiv-i18n` peer） | 仓库内 `extensions/` 目录，无 `package.json`、无运行时依赖 |
 
 ### 调整
 
@@ -51,8 +88,10 @@ Pi 扩展：注册 `ask_user_question` 工具，让模型在需求不明确时�
 | --- | --- | --- |
 | 并发 | 多个问卷可并行，靠 overlay 错开 | `executionMode: 'sequential'`，一次只开一个 |
 | 代码结构 | 40+ 文件、状态机 + selector + props adapter 分层 | 7 个文件，reducer 直接驱动组件 |
-| 符号 | `❯ ✔ ✎ ✓ ✗ ■ □ ● ○ ─ … ·` | 只使用一套精简符号（见下） |
+| 符号 | `❯ ✔ ✎ ✓ ✗ ■ □ ● ○ ─ … · ▌` | 只使用一套精简符号（见下） |
 | 测试 | 43 个测试文件 | 无测试文件，靠类型检查与本地冒烟 |
+| 答案显示 | 单题 `✓ 答案`、多题缩进表格（可展开） | 不显示；单题与多题都只剩 `Ask` 行，错误和取消也不留痕 |
+| `Ask` 行格式 | `Ask Format · Migration`（`·`） | `[Ask] Format \| Migration`（方括号括住 `Ask`，问题间用 `\|`） |
 | 工具名 | `ask_user_question` | 相同，便于替换 |
 
 ## 功能
@@ -63,7 +102,7 @@ Pi 扩展：注册 `ask_user_question` 工具，让模型在需求不明确时�
 - 多个问题时显示 Tab 栏和 `Submit` 汇总页
 - 允许部分提交；未答问题会写进给模型的 `unanswered:` 段
 - 非交互运行（`ctx.hasUI === false`）时自动隐藏工具
-- 聊天记录里显示 `Ask | Header` 和答案
+- 聊天记录里只显示 `[Ask] Header | Header` 调用行，提交后不追加任何答案行（答案只给模型）
 
 ## 符号：只有一套
 
@@ -82,7 +121,6 @@ Pi 扩展：注册 `ask_user_question` 工具，让模型在需求不明确时�
 | 截断省略 | `...` |
 | 底部提示分隔 | 竖线 |
 | 上下左右 | `↑` `↓` `←` `→` |
-| 聊天成功 / 失败 | `+` / `-` |
 
 其余都是 ASCII 字母、数字和 `>`。不再使用 `✔` `✎` `✓` `✗` `■` `□` `●` `○` `─` `…` `·` 等可能按双宽渲染的符号。
 
@@ -178,7 +216,7 @@ duplicate_option_label
 | `state.ts` | 纯状态机：行模型、reducer、按键路由 |
 | `view.ts` | TUI 对话框：Tab 栏、选项/多选、自定义输入、汇总页、高度裁剪 |
 | `envelope.ts` | 结果信封（给模型的文本 + `details`） |
-| `transcript.ts` | 聊天记录中的调用/结果渲染 |
+| `transcript.ts` | 聊天记录里只渲染 `[Ask] Header \| …` 调用行，结果不渲染 |
 | `symbols.ts` | 唯一符号表 |
 
 ## 已知限制
@@ -187,5 +225,6 @@ duplicate_option_label
 - 不支持 `Ctrl+]` 收起、Overlay 叠层、其他 overlay 冲突让位；问卷始终挂在内联编辑器槽位
 - 不支持 RPC/ACP 宿主的原生对话框回退；这类宿主返回 `no_custom_ui`，并提示模型改用聊天文本
 - 无 i18n、无配置文件、无笔记、无事件、无外部答题通道
-- 未处理模型把嵌套参数序列化成 JSON 字符串的情况（上游 `prepareArguments` 的用途）
+- 不解码“嵌套参数被序列化成 JSON 字符串”的情况（`prepareArguments`）：执行期依赖 Pi 自己解码，回放时只保证 `Ask` 行不抛异常
+- 错误与取消在聊天记录里不可见（结果不渲染）；模型仍会在文本里收到原因
 - 没有自动化测试文件

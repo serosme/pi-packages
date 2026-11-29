@@ -6,7 +6,7 @@
  *   ← → ↑ ↓   arrows (tabs, review prefix, hints)
  *   ...       truncation
  *   |         hint separator
- *   + - *     status: done / todo / checked / failed
+ *   + - *     status: submit / todo / done / checked
  *   [ ]       checkbox / list brackets
  *
  * Everything else is plain ASCII letters, digits, `>` and spaces. No check
@@ -35,6 +35,4 @@ export const S = {
   down: '↓',
   ellipsis: '...',
   separator: '|',
-  ok: '+',
-  fail: '-',
 } as const
